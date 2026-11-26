@@ -61,8 +61,8 @@ config/
   uninstall-list.txt       4 个卸载包（云端恢复不了的唯一解法）
   stubborn-list.txt        顽固包与云端恢复的调用栈记录
   backup-screensaver.txt   屏保原值（还原用）
-apk/aerial-tv-1.88-p3.apk  编译好的桌面，不想编译直接装
-patches/aerial-tv-p3.patch 相对上游 v1.88 的全部改动（4 处）
+apk/aerial-tv-2.20-p3.apk  编译好的桌面，不想编译直接装
+patches/aerial-tv-p3.patch 相对上游 v2.20 的全部改动（4 处）
 ```
 
 上游源码不复制进本仓库，补丁按 tag 定位；跟着上游升级时重新落位并更新版本号即可。
