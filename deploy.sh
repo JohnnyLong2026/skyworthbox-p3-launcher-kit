@@ -7,6 +7,9 @@
 #   bash deploy.sh --optimize    只重跑优化（重启后补回屏保/停用包，约 10 秒）
 #   bash deploy.sh --watch       看门狗：被固件恢复的包和屏保自动补回，Ctrl+C 退出
 #   bash deploy.sh --build       从源码编译 Aerial 再装（需 JDK 17 + Android SDK）
+#   bash deploy.sh --hongguo     只装/更新 hongguoTV（红果短剧，arm32 包）
+#   bash deploy.sh --ysc         只装/更新影视仓（arm32 包）
+#   bash deploy.sh --kkys        只装/更新可可影视（KKYS，universal 包）
 #   bash deploy.sh --dry-run     全流程但不动盒子，只报告会做什么
 #
 # 盒子地址：BOX_TARGET=192.168.1.x:5555 bash deploy.sh
@@ -80,7 +83,13 @@ AERIAL_DREAM="$AERIAL_PKG/app.orchard.tv.dream.AerialDream"
 # 出厂屏保是创维广告组件。固件每次开机都把这个值写回 screensaver_components，
 # 而广告包在我们的卸载清单里 —— 结果就是"屏保指向不存在的服务"，等于没屏保。
 STOCK_DREAM="com.skyworthdigital.ott.advert.app/com.skyworthdigital.ott.advert.app.screensaver.ScreenSaverService"
-AERIAL_VER="1.88"
+AERIAL_VER="2.35"
+HONGGUO_PKG="com.hongguotv.nativeapp"
+HONGGUO_VER="0.16.37"
+YSC_PKG="com.huawei.himovceie"
+YSC_VER="6.2.19"
+KKYS_PKG="com.kkys.tv1"
+KKYS_VER="1.2.3"
 
 home_now() { sh_ "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -1" | awk '{print $NF}'; }
 
@@ -95,7 +104,7 @@ restore_dream() {
 # 清单解析：剥 package: 前缀与行内注释
 list_of() {
   [ -f "$1" ] || return 0
-  grep -v '^[[:space:]]*#' "$1" | sed 's/#.*//; s/^package://' | tr -d '\r' | xargs -n1 2>/dev/null | grep -v '^$'
+  grep -v '^[[:space:]]*#' "$1" | sed 's/#.*//; s/^package://; s/^[[:space:]]*//; s/[[:space:]]*$//' | tr -d '\r' | grep -v '^$'
 }
 
 # 用 case 做整行匹配，不过管道：pm list packages 是前缀匹配，com.a 会连上 com.ab
@@ -131,7 +140,19 @@ deploy_aerial() {
   [ -f "$apk" ] || die "找不到 $apk"
 
   info "安装 $(basename "$apk")"
-  "$ADB" -s "$BOX" install -r "$(win_path "$apk")" | tr -d '\r' | sed 's/^/  /'
+  local out
+  out="$("$ADB" -s "$BOX" install -r "$(win_path "$apk")" 2>&1 | tr -d '\r')"
+  case "$out" in
+    *UPDATE_INCOMPATIBLE*|*SIGNATURES_DO_NOT_MATCH*)
+      # 旧包用另一把调试钥匙签名时，Android 不让覆盖安装。只能卸载再装，
+      # Aerial 的本地设置（开机打开的应用、壁纸等）会清空，需要重新在桌面上选。
+      warn "旧包签名不同，Android 拒绝覆盖；先卸载旧包再装（Aerial 设置会清空）"
+      sh_ "pm uninstall --user 0 $AERIAL_PKG" | sed 's/^/  /'
+      out="$("$ADB" -s "$BOX" install -r "$(win_path "$apk")" 2>&1 | tr -d '\r')"
+      ;;
+  esac
+  printf '%s\n' "$out" | sed 's/^/  /'
+  case "$out" in *Success*) : ;; *) die "安装失败：$out" ;; esac
   sh_ "monkey -p $AERIAL_PKG -c android.intent.category.LAUNCHER 1" >/dev/null 2>&1
 
   info "设为默认桌面"
@@ -145,7 +166,46 @@ deploy_aerial() {
   restore_dream
 }
 
-# ---------------- 2. 补权限 ----------------
+# ---------------- 2. 装 hongguoTV ----------------
+install_hongguo() {
+  local apk="$ROOT/apk/hongguotv-$HONGGUO_VER-arm32.apk" cur
+  [ -f "$apk" ] || die "找不到 $apk"
+  cur="$(sh_ "dumpsys package $HONGGUO_PKG 2>/dev/null | grep -m1 versionName=" | tr -d ' ' | cut -d= -f2)"
+  if [ "$cur" = "$HONGGUO_VER" ]; then
+    echo "  hongguoTV 已是 $cur"
+    return 0
+  fi
+  info "安装 hongguoTV $HONGGUO_VER（arm32）${cur:+，原版本 $cur}"
+  "$ADB" -s "$BOX" install -r "$(win_path "$apk")" | tr -d '\r' | sed 's/^/  /'
+}
+
+# ---------------- 3. 装影视仓 ----------------
+install_ysc() {
+  local apk="$ROOT/apk/yingshicang-$YSC_VER-arm32.apk" cur
+  [ -f "$apk" ] || die "找不到 $apk"
+  cur="$(sh_ "dumpsys package $YSC_PKG 2>/dev/null | grep -m1 versionName=" | tr -d ' ' | cut -d= -f2)"
+  if [ "$cur" = "$YSC_VER" ]; then
+    echo "  影视仓已是 $cur"
+    return 0
+  fi
+  info "安装影视仓 $YSC_VER（arm32）${cur:+，原版本 $cur}"
+  "$ADB" -s "$BOX" install -r "$(win_path "$apk")" | tr -d '\r' | sed 's/^/  /'
+}
+
+# ---------------- 4. 装可可影视 ----------------
+install_kkys() {
+  local apk="$ROOT/apk/kkys-$KKYS_VER.apk" cur
+  [ -f "$apk" ] || die "找不到 $apk"
+  cur="$(sh_ "dumpsys package $KKYS_PKG 2>/dev/null | grep -m1 versionName=" | tr -d ' ' | cut -d= -f2)"
+  if [ "$cur" = "$KKYS_VER" ]; then
+    echo "  可可影视已是 $cur"
+    return 0
+  fi
+  info "安装可可影视 $KKYS_VER（含 armeabi-v7a）${cur:+，原版本 $cur}"
+  "$ADB" -s "$BOX" install -r "$(win_path "$apk")" | tr -d '\r' | sed 's/^/  /'
+}
+
+# ---------------- 5. 补权限 ----------------
 grant_perms() {
   pkg_present "$AERIAL_PKG" || die "没装 $AERIAL_PKG"
   info "运行时权限"
@@ -178,7 +238,7 @@ grant_perms() {
   restore_dream
 }
 
-# ---------------- 3. 卸载顽固包 ----------------
+# ---------------- 6. 卸载顽固包 ----------------
 uninstall_stubborn() {
   local p src ver dst out n=0
   sh_ "mkdir -p /sdcard/p3-backup" >/dev/null 2>&1
@@ -201,7 +261,7 @@ uninstall_stubborn() {
   echo "  本次卸载 $n 个；还原用 bash restore.sh --apps"
 }
 
-# ---------------- 4. 系统优化 ----------------
+# ---------------- 7. 系统优化 ----------------
 optimize() {
   local p cur
   printf '%s\n' "  备份停用清单 → backup/disabled-$(date '+%Y%m%d-%H%M%S').txt"
@@ -210,7 +270,7 @@ optimize() {
   info "停用清单（config/disable-list.txt）"
   # fd 3 读清单：循环体里的 adb 会抢 stdin，用 < file 只读到第一行
   while read -r p <&3; do
-    p="$(printf '%s' "$p" | tr -d '\r' | sed 's/package://; s/#.*//' | xargs)"
+    p="$(printf '%s' "$p" | tr -d '\r' | sed 's/package://; s/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
     [ -z "$p" ] && continue
     case "$p" in \#*) continue;; esac
     if [ "$p" = "$OFFICIAL_LAUNCHER" ]; then
@@ -303,8 +363,8 @@ check() {
 # ---------------- 看门狗 ----------------
 watch_loop() {
   local list want have ss miss p interval="${INTERVAL:-30}"
-  want="$(grep '^package:' config/disable-list.txt | sed 's/^package://; s/#.*//' | tr -d '\r' | xargs -n1 \
-          | grep -v "^$OFFICIAL_LAUNCHER$")"
+  want="$(grep '^package:' config/disable-list.txt | sed 's/^package://; s/#.*//; s/^[[:space:]]*//; s/[[:space:]]*$//' | tr -d '\r' \
+          | grep -v '^$' | grep -v "^$OFFICIAL_LAUNCHER$")"
   mkdir -p backup
   info "看门狗：$BOX，每 ${interval}s 查一次（Ctrl+C 退出），日志 backup/watch.log"
   while :; do
@@ -339,6 +399,9 @@ while [ $# -gt 0 ]; do
     --check)    MODE=check; shift;;
     --optimize) MODE=optimize; shift;;
     --watch)    MODE=watch; shift;;
+    --hongguo)  MODE=hongguo; shift;;
+    --ysc)      MODE=ysc; shift;;
+    --kkys)     MODE=kkys; shift;;
     --once)     ONCE=1; shift;;
     --dry-run)  DRY=1; shift;;
     --build)    BUILD=1; shift;;
@@ -352,13 +415,19 @@ case "$MODE" in
   check)    conn; check ;;
   optimize) conn; info "重跑优化"; optimize; ok "完成" ;;
   watch)    ONCE="${ONCE:-0}" DRY="${DRY:-0}" watch_loop ;;
+  hongguo)  conn; info "安装/更新 hongguoTV"; install_hongguo; ok "完成" ;;
+  ysc)      conn; info "安装/更新影视仓"; install_ysc; ok "完成" ;;
+  kkys)     conn; info "安装/更新可可影视"; install_kkys; ok "完成" ;;
   deploy)
     conn
     echo "════ 创维小湃 P3 · 一键部署 ════"
     info "① 安装 Aerial 桌面"; deploy_aerial
-    info "② 补齐权限";         grant_perms
-    info "③ 卸载顽固包";       uninstall_stubborn
-    info "④ 系统优化";         optimize
+    info "② 安装 hongguoTV";   install_hongguo
+    info "③ 安装影视仓";       install_ysc
+    info "④ 安装可可影视";     install_kkys
+    info "⑤ 补齐权限";         grant_perms
+    info "⑥ 卸载顽固包";       uninstall_stubborn
+    info "⑦ 系统优化";         optimize
     echo
     ok "部署完成。建议拔电源重启一次验证；重启后跑 bash deploy.sh --optimize 补回屏保"
     warn "固件会周期性把语音助手/媒体中心恢复并抢回屏保，想让状态常驻就跑 bash deploy.sh --watch"
