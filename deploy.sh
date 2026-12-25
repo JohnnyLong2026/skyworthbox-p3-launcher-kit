@@ -10,6 +10,8 @@
 #   bash deploy.sh --hongguo     只装/更新 hongguoTV（红果短剧，arm32 包）
 #   bash deploy.sh --ysc         只装/更新影视仓（arm32 包）
 #   bash deploy.sh --kkys        只装/更新可可影视（KKYS，universal 包）
+#   bash deploy.sh --douyin      只装/更新抖音TV（Amor5207/douyin-tv）
+#   bash deploy.sh --lvguo       只装/更新绿果TV（Amor5207/lvguo-core）
 #   bash deploy.sh --dry-run     全流程但不动盒子，只报告会做什么
 #
 # 盒子地址：BOX_TARGET=192.168.1.x:5555 bash deploy.sh
@@ -83,13 +85,17 @@ AERIAL_DREAM="$AERIAL_PKG/app.orchard.tv.dream.AerialDream"
 # 出厂屏保是创维广告组件。固件每次开机都把这个值写回 screensaver_components，
 # 而广告包在我们的卸载清单里 —— 结果就是"屏保指向不存在的服务"，等于没屏保。
 STOCK_DREAM="com.skyworthdigital.ott.advert.app/com.skyworthdigital.ott.advert.app.screensaver.ScreenSaverService"
-AERIAL_VER="2.35"
+AERIAL_VER="2.36"
 HONGGUO_PKG="com.hongguotv.nativeapp"
 HONGGUO_VER="0.16.37"
 YSC_PKG="com.huawei.himovceie"
 YSC_VER="6.2.19"
 KKYS_PKG="com.kkys.tv1"
 KKYS_VER="1.2.3"
+DOUYIN_PKG="ink.pengfei.douyin"
+DOUYIN_VER="2.0.6"
+LVGUO_PKG="ink.pengfei.lvguo"
+LVGUO_VER="3.3.8"
 
 home_now() { sh_ "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME 2>/dev/null | tail -1" | awk '{print $NF}'; }
 
@@ -205,7 +211,33 @@ install_kkys() {
   "$ADB" -s "$BOX" install -r "$(win_path "$apk")" | tr -d '\r' | sed 's/^/  /'
 }
 
-# ---------------- 5. 补权限 ----------------
+# ---------------- 5. 装抖音TV ----------------
+install_douyin() {
+  local apk="$ROOT/apk/douyintv-$DOUYIN_VER.apk" cur
+  [ -f "$apk" ] || die "找不到 $apk"
+  cur="$(sh_ "dumpsys package $DOUYIN_PKG 2>/dev/null | grep -m1 versionName=" | tr -d ' ' | cut -d= -f2)"
+  if [ "$cur" = "$DOUYIN_VER" ]; then
+    echo "  抖音TV 已是 $cur"
+    return 0
+  fi
+  info "安装抖音TV $DOUYIN_VER（纯 Java 通用包）${cur:+，原版本 $cur}"
+  "$ADB" -s "$BOX" install -r "$(win_path "$apk")" | tr -d '\r' | sed 's/^/  /'
+}
+
+# ---------------- 6. 装绿果TV ----------------
+install_lvguo() {
+  local apk="$ROOT/apk/lvguotv-$LVGUO_VER.apk" cur
+  [ -f "$apk" ] || die "找不到 $apk"
+  cur="$(sh_ "dumpsys package $LVGUO_PKG 2>/dev/null | grep -m1 versionName=" | tr -d ' ' | cut -d= -f2)"
+  if [ "$cur" = "$LVGUO_VER" ]; then
+    echo "  绿果TV 已是 $cur"
+    return 0
+  fi
+  info "安装绿果TV $LVGUO_VER（含 armeabi-v7a 核心）${cur:+，原版本 $cur}"
+  "$ADB" -s "$BOX" install -r "$(win_path "$apk")" | tr -d '\r' | sed 's/^/  /'
+}
+
+# ---------------- 7. 补权限 ----------------
 grant_perms() {
   pkg_present "$AERIAL_PKG" || die "没装 $AERIAL_PKG"
   info "运行时权限"
@@ -238,7 +270,7 @@ grant_perms() {
   restore_dream
 }
 
-# ---------------- 6. 卸载顽固包 ----------------
+# ---------------- 8. 卸载顽固包 ----------------
 uninstall_stubborn() {
   local p src ver dst out n=0
   sh_ "mkdir -p /sdcard/p3-backup" >/dev/null 2>&1
@@ -261,7 +293,7 @@ uninstall_stubborn() {
   echo "  本次卸载 $n 个；还原用 bash restore.sh --apps"
 }
 
-# ---------------- 7. 系统优化 ----------------
+# ---------------- 9. 系统优化 ----------------
 optimize() {
   local p cur
   printf '%s\n' "  备份停用清单 → backup/disabled-$(date '+%Y%m%d-%H%M%S').txt"
@@ -402,6 +434,8 @@ while [ $# -gt 0 ]; do
     --hongguo)  MODE=hongguo; shift;;
     --ysc)      MODE=ysc; shift;;
     --kkys)     MODE=kkys; shift;;
+    --douyin)   MODE=douyin; shift;;
+    --lvguo)    MODE=lvguo; shift;;
     --once)     ONCE=1; shift;;
     --dry-run)  DRY=1; shift;;
     --build)    BUILD=1; shift;;
@@ -418,6 +452,8 @@ case "$MODE" in
   hongguo)  conn; info "安装/更新 hongguoTV"; install_hongguo; ok "完成" ;;
   ysc)      conn; info "安装/更新影视仓"; install_ysc; ok "完成" ;;
   kkys)     conn; info "安装/更新可可影视"; install_kkys; ok "完成" ;;
+  douyin)   conn; info "安装/更新抖音TV"; install_douyin; ok "完成" ;;
+  lvguo)    conn; info "安装/更新绿果TV"; install_lvguo; ok "完成" ;;
   deploy)
     conn
     echo "════ 创维小湃 P3 · 一键部署 ════"
@@ -425,9 +461,11 @@ case "$MODE" in
     info "② 安装 hongguoTV";   install_hongguo
     info "③ 安装影视仓";       install_ysc
     info "④ 安装可可影视";     install_kkys
-    info "⑤ 补齐权限";         grant_perms
-    info "⑥ 卸载顽固包";       uninstall_stubborn
-    info "⑦ 系统优化";         optimize
+    info "⑤ 安装抖音TV";       install_douyin
+    info "⑥ 安装绿果TV";       install_lvguo
+    info "⑦ 补齐权限";         grant_perms
+    info "⑧ 卸载顽固包";       uninstall_stubborn
+    info "⑨ 系统优化";         optimize
     echo
     ok "部署完成。建议拔电源重启一次验证；重启后跑 bash deploy.sh --optimize 补回屏保"
     warn "固件会周期性把语音助手/媒体中心恢复并抢回屏保，想让状态常驻就跑 bash deploy.sh --watch"

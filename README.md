@@ -28,6 +28,8 @@ bash deploy.sh --optimize              # 重启后跑一次，把屏保补回来
 | `bash deploy.sh --hongguo` | 只装/更新 hongguoTV（红果短剧） | 约 10 秒 |
 | `bash deploy.sh --ysc` | 只装/更新影视仓 | 约 20 秒 |
 | `bash deploy.sh --kkys` | 只装/更新可可影视（KKYS） | 约 15 秒 |
+| `bash deploy.sh --douyin` | 只装/更新抖音TV | 约 10 秒 |
+| `bash deploy.sh --lvguo` | 只装/更新绿果TV（lvguo-core） | 约 15 秒 |
 | `bash restore.sh` | 完全还原到接近出厂 | — |
 
 `--dry-run` 只报告不动盒子，`--interval 60` 改看门狗轮询间隔。
@@ -64,18 +66,20 @@ config/
   uninstall-list.txt       4 个卸载包（云端恢复不了的唯一解法）
   stubborn-list.txt        顽固包与云端恢复的调用栈记录
   backup-screensaver.txt   屏保原值（还原用）
-apk/aerial-tv-2.35-p3.apk            编译好的桌面，不想编译直接装
+apk/aerial-tv-2.36-p3.apk            编译好的桌面，不想编译直接装
 apk/hongguotv-0.16.37-arm32.apk      hongguoTV（红果短剧）arm32 安装包
 apk/yingshicang-6.2.19-arm32.apk     影视仓 arm32 安装包
 apk/kkys-1.2.3.apk                   可可影视安装包（含 armeabi-v7a）
-patches/aerial-tv-p3.patch           相对上游 v2.35 的全部改动（4 处）
+apk/douyintv-2.0.6.apk               抖音TV 通用包（纯 Java）
+apk/lvguotv-3.3.8.apk                绿果TV 通用包（含 armeabi-v7a 核心）
+patches/aerial-tv-p3.patch           相对上游 v2.36 的全部改动（4 处）
 ```
 
 上游源码不复制进本仓库，补丁按 tag 定位；跟着上游升级时重新落位并更新版本号即可。
 
 ## 第三方应用（可选）
 
-盒子是纯 32 位用户空间，前两个应用只用 arm32 包；可可影视是同时含 32/64 位的通用包，盒子取 `armeabi-v7a`：
+盒子是纯 32 位用户空间，hongguoTV 与影视仓只用 arm32 包；其余为同时含 32/64 位的通用包，盒子取 `armeabi-v7a`（或纯 Java 无原生库）：
 
 - **hongguoTV（红果短剧）**：上游 tag `kotlin-v0.16.37`，versionCode 58，包名 `com.hongguotv.nativeapp`。
   `bash deploy.sh --hongguo` 单独装/更新。
@@ -84,8 +88,15 @@ patches/aerial-tv-p3.patch           相对上游 v2.35 的全部改动（4 处�
   `bash deploy.sh --ysc` 单独装/更新。
 - **可可影视（KKYS）**：1.2.3（versionCode 10203），包名 `com.kkys.tv1`，由用户提供的
   `KkysTvB1-1.2.3.10203_release.apk` 入库。`bash deploy.sh --kkys` 单独装/更新。
+- **抖音TV**：2.0.6（versionCode 2006），包名 `ink.pengfei.douyin`，来自
+  [Amor5207/douyin-tv](https://github.com/Amor5207/douyin-tv) v2.0.6，纯 Java 无 `.so`。
+  `bash deploy.sh --douyin` 单独装/更新。
+- **绿果TV**：3.3.8（versionCode 3040），包名 `ink.pengfei.lvguo`，来自
+  [Amor5207/lvguo-core](https://github.com/Amor5207/lvguo-core) tag `v3.3.8` 的 `LvguoTV-3.3.8.zip`
+  （`core-v1.5.2` 只是动态库与头文件，不是可安装 APK；客户端通过 Core 单文件热更新）。
+  `bash deploy.sh --lvguo` 单独装/更新。
 
-全流程部署会顺带检查这三项。开机自动打开哪个 App 仍在 Aerial 的「设置 → 开机打开的应用」里选。
+全流程部署会顺带检查这五项。开机自动打开哪个 App 仍在 Aerial 的「设置 → 开机打开的应用」里选。
 
 ---
 
